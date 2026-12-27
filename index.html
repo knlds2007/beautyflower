@@ -12,11 +12,12 @@
     box-sizing: border-box;
 }
 
-body {
+html, body {
     margin: 0;
+    width: 100%;
+    height: 100%;
     background: #080509;
     overflow: hidden;
-    height: 100dvh;
 }
 
 canvas {
@@ -28,33 +29,17 @@ canvas {
 </head>
 
 <body>
-
 <canvas id="scene"></canvas>
 
 <script>
 const canvas = document.getElementById("scene");
 const ctx = canvas.getContext("2d");
 
-let W, H, S, DPR;
-
-function resize() {
-    DPR = Math.min(devicePixelRatio || 1, 2);
-    W = innerWidth;
-    H = innerHeight;
-    S = Math.min(W, H * 0.8);
-
-    canvas.width = W * DPR;
-    canvas.height = H * DPR;
-
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-}
-
-resize();
-addEventListener("resize", resize);
-
 const PI = Math.PI;
 const TAU = PI * 2;
 const chars = " .:-=+*#%@";
+
+let W, H, S, DPR;
 
 const phrases = [
     "Я тебя люблю",
@@ -83,25 +68,208 @@ const phrases = [
     "Jeg elsker dig"
 ];
 
-function clamp(x) {
-    return Math.max(0, Math.min(1, x));
-}
+const clamp = x => Math.max(0, Math.min(1, x));
+const mix = (a, b, t) => a + (b - a) * t;
 
 function smooth(a, b, t) {
     const x = clamp((t - a) / (b - a));
     return x * x * (3 - 2 * x);
 }
 
-function mix(a, b, t) {
-    return a + (b - a) * t;
+// Геометрия сердца
+
+function heart(a) {
+    return {
+        x: 16 * Math.pow(Math.sin(a), 3),
+        y: -(
+            13 * Math.cos(a)
+            - 5 * Math.cos(2 * a)
+            - 2 * Math.cos(3 * a)
+            - Math.cos(4 * a)
+        )
+    };
 }
 
-// Геометрия шести лепестков
+// Равномерное распределение по длине контура
+
+const path = [];
+let perimeter = 0;
+
+for (let i = 0; i <= 2000; i++) {
+    const p = heart(i / 2000 * TAU);
+
+    if (i > 0) {
+        const prev = path[i - 1];
+
+        perimeter += Math.hypot(
+            p.x - prev.x,
+            p.y - prev.y
+        );
+    }
+
+    path.push({
+        ...p,
+        distance: perimeter
+    });
+}
+
+function pathPoint(fraction) {
+    const distance =
+        ((fraction % 1 + 1) % 1) * perimeter;
+
+    let lo = 0;
+    let hi = path.length - 1;
+
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+
+        if (path[mid].distance < distance) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+
+    const b = path[lo];
+    const a = path[Math.max(0, lo - 1)];
+
+    const t = clamp(
+        (distance - a.distance) /
+        Math.max(0.00001, b.distance - a.distance)
+    );
+
+    return {
+        x: mix(a.x, b.x, t),
+        y: mix(a.y, b.y, t)
+    };
+}
+
+let targets = [];
+let origins = [];
+let wordFont = 10;
+
+const FORM_START = 9;
+const FORM_END = 14;
+
+function orbitPoint(i, t) {
+    const angle =
+        i / phrases.length * TAU
+        + t * 0.13;
+
+    return {
+        x: Math.sin(angle) * S * 0.36,
+        y: -Math.cos(angle) * S * 0.39
+    };
+}
+
+function prepareHeart() {
+    const n = phrases.length;
+    const scale = S / 39;
+
+    origins = phrases.map(
+        (_, i) => orbitPoint(i, FORM_START)
+    );
+
+    const points = phrases.map((_, i) => {
+        const p = pathPoint(i / n);
+
+        return {
+            x: p.x * scale,
+            y: (p.y - 2.5) * scale
+        };
+    });
+
+    // Ищем оптимальное циклическое смещение.
+    // Порядок фраз сохраняется.
+
+    let bestShift = 0;
+    let bestCost = Infinity;
+
+    for (let shift = 0; shift < n; shift++) {
+        let cost = 0;
+
+        for (let i = 0; i < n; i++) {
+            const a = origins[i];
+            const b = points[(i + shift) % n];
+
+            cost +=
+                (a.x - b.x) ** 2 +
+                (a.y - b.y) ** 2;
+        }
+
+        if (cost < bestCost) {
+            bestCost = cost;
+            bestShift = shift;
+        }
+    }
+
+    targets = phrases.map(
+        (_, i) => points[(i + bestShift) % n]
+    );
+
+    // Подбираем размер текста,
+    // чтобы соседние фразы не пересекались.
+
+    wordFont = S / 39;
+
+    for (let attempt = 0; attempt < 50; attempt++) {
+        ctx.font = `${wordFont}px monospace`;
+
+        let overlap = false;
+
+        for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+                const a = targets[i];
+                const b = targets[j];
+
+                const wa =
+                    ctx.measureText(phrases[i]).width;
+
+                const wb =
+                    ctx.measureText(phrases[j]).width;
+
+                if (
+                    Math.abs(a.x - b.x)
+                        < (wa + wb) / 2 + 3 &&
+                    Math.abs(a.y - b.y)
+                        < wordFont * 1.35
+                ) {
+                    overlap = true;
+                }
+            }
+        }
+
+        if (!overlap) break;
+
+        wordFont *= 0.96;
+    }
+}
+
+function resize() {
+    DPR = Math.min(devicePixelRatio || 1, 2);
+
+    W = innerWidth;
+    H = innerHeight;
+
+    S = Math.min(W, H * 0.78);
+
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    prepareHeart();
+}
+
+resize();
+addEventListener("resize", resize);
+
+// Геометрия лепестков
 
 const petals = [];
 
 for (let p = 0; p < 6; p++) {
-    for (let u = 0.03; u <= 1; u += 0.018) {
+    for (let u = 0.02; u <= 1; u += 0.018) {
         for (let v = -1; v <= 1; v += 0.035) {
             petals.push({
                 p,
@@ -113,14 +281,18 @@ for (let p = 0; p < 6; p++) {
     }
 }
 
-// Раскрывающийся ASCII-бутон
-
 function flower(t, opacity) {
     if (opacity <= 0) return;
 
     const opening = smooth(1.5, 6.5, t);
     const rise = smooth(0, 3, t);
     const rotation = t * 0.38;
+
+    const cr = Math.cos(rotation);
+    const sr = Math.sin(rotation);
+
+    const ct = Math.cos(0.65);
+    const st = Math.sin(0.65);
 
     const cols = 100;
     const rows = 64;
@@ -131,19 +303,11 @@ function flower(t, opacity) {
     const light = new Float32Array(cols * rows);
 
     function point(x, y, z, brightness) {
-        const X = x * Math.cos(rotation)
-                + z * Math.sin(rotation);
+        const X = x * cr + z * sr;
+        const Z = -x * sr + z * cr;
 
-        const Z = -x * Math.sin(rotation)
-                + z * Math.cos(rotation);
-
-        const tilt = 0.65;
-
-        const Y = y * Math.cos(tilt)
-                - Z * Math.sin(tilt);
-
-        const D = y * Math.sin(tilt)
-                + Z * Math.cos(tilt);
+        const Y = y * ct - Z * st;
+        const D = y * st + Z * ct;
 
         const scale = 66 / (5 - D);
 
@@ -163,27 +327,22 @@ function flower(t, opacity) {
         }
     }
 
-    for (const petal of petals) {
-        const { p, u, v, a } = petal;
-
+    for (const { p, u, v, a } of petals) {
         const inner = p % 2 === 0;
-        const length = inner ? 1.65 : 2.0;
+        const length = inner ? 1.65 : 2;
 
         const width =
             Math.pow(Math.sin(PI * u), 0.8)
             * (inner ? 0.49 : 0.65);
 
-        const spread = mix(0.25, 1.0, opening);
+        const spread = mix(0.25, 1, opening);
 
-        const r =
-            0.12 +
-            length * u * spread;
+        const r = 0.12 + length * u * spread;
 
         const y =
             mix(
                 1.8 * u,
-                0.7 * Math.sin(PI * u)
-                + 0.45 * u,
+                0.7 * Math.sin(PI * u) + 0.45 * u,
                 opening
             )
             + 0.28 * v * v
@@ -207,7 +366,7 @@ function flower(t, opacity) {
         point(x, y - 0.5, z, brightness);
     }
 
-    // Тычинки в центре бутона
+    // Тычинки
 
     for (let k = 0; k < 6; k++) {
         const a = k * TAU / 6;
@@ -241,8 +400,7 @@ function flower(t, opacity) {
     const ox = W / 2 - cols * dx / 2;
 
     const oy =
-        H * 0.43
-        - rows * dy / 2
+        H * 0.4 - rows * dy / 2
         + (1 - rise) * H * 0.7;
 
     ctx.save();
@@ -261,7 +419,7 @@ function flower(t, opacity) {
             const l = light[i];
 
             ctx.fillStyle =
-                `hsl(${330 + l * 15}, 85%, ${40 + l * 45}%)`;
+                `hsl(${330 + l * 15},85%,${40 + l * 45}%)`;
 
             ctx.fillText(
                 chars[1 + Math.floor(l * 8)],
@@ -274,31 +432,18 @@ function flower(t, opacity) {
     ctx.restore();
 }
 
-// Координаты сердца
-
-function heart(a) {
-    return {
-        x: 16 * Math.pow(Math.sin(a), 3),
-        y: -(
-            13 * Math.cos(a)
-            - 5 * Math.cos(2 * a)
-            - 2 * Math.cos(3 * a)
-            - Math.cos(4 * a)
-        )
-    };
-}
-
-// Признания вокруг цветка,
-// которые постепенно собираются в сердце
+// Плавное превращение кольца в сердце
 
 function words(t) {
-    const formation = smooth(9, 14, t);
+    const formation = smooth(
+        FORM_START,
+        FORM_END,
+        t
+    );
 
     const pulse =
-        1 + 0.035 * Math.sin(t * 3)
-        * formation;
-
-    const size = S / 45;
+        1 + 0.025 * Math.sin(t * 3)
+        * smooth(14, 16, t);
 
     ctx.save();
 
@@ -314,39 +459,45 @@ function words(t) {
 
         if (appear <= 0) continue;
 
-        const angle = i * TAU / phrases.length;
-        const orbit = angle + t * 0.13;
+        // После девятой секунды
+        // исходные координаты фиксируются.
 
-        const orbitX =
-            Math.cos(orbit) * S * 0.39;
+        const origin =
+            t < FORM_START
+                ? orbitPoint(i, t)
+                : origins[i];
 
-        const orbitY =
-            Math.sin(orbit) * S * 0.47;
-
-        const h = heart(angle);
-
-        const heartX = h.x * size * pulse;
-        const heartY = h.y * size * pulse;
+        const target = targets[i];
 
         const x =
             W / 2
-            + mix(orbitX, heartX, formation);
+            + mix(origin.x, target.x, formation)
+            * pulse;
 
         const y =
-            H * 0.43
-            + mix(orbitY, heartY, formation);
+            H * 0.4
+            + mix(origin.y, target.y, formation)
+            * pulse;
+
+        const font = mix(
+            S / 43,
+            wordFont,
+            formation
+        );
+
+        ctx.font = `${font}px monospace`;
 
         ctx.globalAlpha =
-            appear * (0.65 + 0.35 * formation);
+            appear * (0.75 + 0.25 * formation);
 
-        ctx.font =
-            `${Math.max(8, S / 42)}px monospace`;
+        const glow =
+            0.5 + 0.5 * Math.sin(t * 2 + i * 0.4);
 
         ctx.fillStyle =
-            i % 3 === 0 ? "#ffc2dc" : "#ff78ac";
+            `hsl(335,90%,${65 + glow * 20}%)`;
 
         ctx.shadowColor = "#ff397c";
-        ctx.shadowBlur = 7;
+        ctx.shadowBlur = 4 + glow * 4;
 
         ctx.fillText(phrases[i], x, y);
     }
@@ -354,12 +505,15 @@ function words(t) {
     ctx.restore();
 }
 
-// ASCII-надпись в финале
+// Адаптивная ASCII-надпись
+
+const TW = 140;
+const TH = 66;
 
 const textCanvas = document.createElement("canvas");
 
-textCanvas.width = 160;
-textCanvas.height = 46;
+textCanvas.width = TW;
+textCanvas.height = TH;
 
 const tc = textCanvas.getContext("2d");
 
@@ -368,30 +522,64 @@ tc.font = "900 17px Arial";
 tc.textAlign = "center";
 tc.textBaseline = "middle";
 
-tc.save();
-tc.translate(80, 0);
-tc.scale(1.65, 1);
+const lines = [
+    "КИСА,",
+    "Я ТЕБЯ",
+    "ЛЮБЛЮ"
+];
 
-tc.fillText("КИСА, Я", 0, 11);
-tc.fillText("ТЕБЯ ЛЮБЛЮ", 0, 33);
+lines.forEach((line, i) => {
+    tc.save();
 
-tc.restore();
+    tc.translate(TW / 2, 11 + i * 22);
+
+    const width = tc.measureText(line).width;
+
+    tc.scale(
+        Math.min(1.7, (TW - 12) / width),
+        1
+    );
+
+    tc.fillText(line, 0, 0);
+
+    tc.restore();
+});
 
 const textPixels = tc.getImageData(
-    0, 0, 160, 46
+    0, 0, TW, TH
 ).data;
+
+const textPoints = [];
+
+for (let y = 0; y < TH; y++) {
+    for (let x = 0; x < TW; x++) {
+        const alpha =
+            textPixels[(y * TW + x) * 4 + 3];
+
+        if (alpha >= 70) {
+            textPoints.push({ x, y, alpha });
+        }
+    }
+}
 
 function loveText(t) {
     const opacity = smooth(12, 16, t);
 
     if (opacity <= 0) return;
 
-    const font = S / 96;
+    // Ограничиваем и ширину, и высоту,
+    // чтобы надпись не обрезалась.
+
+    const font = Math.min(
+        W * 0.88 / (TW * 0.61),
+        H * 0.23 / (TH * 0.8)
+    );
+
     const dx = font * 0.61;
     const dy = font * 0.8;
 
-    const ox = W / 2 - 160 * dx / 2;
-    const oy = H * 0.76;
+    const ox = W / 2 - TW * dx / 2;
+    const oy = H * 0.72;
 
     ctx.save();
 
@@ -401,35 +589,36 @@ function loveText(t) {
     ctx.textBaseline = "top";
 
     ctx.shadowColor = "#ff4081";
-    ctx.shadowBlur = 4;
+    ctx.shadowBlur = 3;
 
-    for (let y = 0; y < 46; y++) {
-        for (let x = 0; x < 160; x++) {
-            const alpha =
-                textPixels[(y * 160 + x) * 4 + 3];
-
-            if (alpha < 70) continue;
-
-            const l =
-                0.5 + 0.5 * Math.sin(
-                    x * 0.13 + y * 0.2 - t * 2
-                );
-
-            ctx.fillStyle =
-                `hsl(335, 90%, ${60 + l * 30}%)`;
-
-            ctx.fillText(
-                chars[3 + Math.floor(l * 6)],
-                ox + x * dx,
-                oy + y * dy
+    for (const { x, y, alpha } of textPoints) {
+        const l =
+            0.5 + 0.5 * Math.sin(
+                x * 0.13 + y * 0.2 - t * 2
             );
-        }
+
+        ctx.fillStyle =
+            `hsl(335,90%,${55 + l * 35}%)`;
+
+        const shade = Math.max(
+            1,
+            Math.min(
+                9,
+                Math.floor((3 + l * 6) * alpha / 255)
+            )
+        );
+
+        ctx.fillText(
+            chars[shade],
+            ox + x * dx,
+            oy + y * dy
+        );
     }
 
     ctx.restore();
 }
 
-// Основной цикл анимации
+// Основной цикл
 
 const start = performance.now();
 
@@ -451,7 +640,6 @@ function animate(now) {
 }
 
 requestAnimationFrame(animate);
-
 </script>
 
 </body>
