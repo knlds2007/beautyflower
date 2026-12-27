@@ -518,7 +518,7 @@ textCanvas.height = TH;
 const tc = textCanvas.getContext("2d");
 
 tc.fillStyle = "white";
-tc.font = "900 17px Arial";
+tc.font = "900 17px monospace";
 tc.textAlign = "center";
 tc.textBaseline = "middle";
 
@@ -562,13 +562,9 @@ for (let y = 0; y < TH; y++) {
     }
 }
 
+
 function loveText(t) {
-    const opacity = smooth(12, 16, t);
-
-    if (opacity <= 0) return;
-
-    // Ограничиваем и ширину, и высоту,
-    // чтобы надпись не обрезалась.
+    if (t < 12) return;
 
     const font = Math.min(
         W * 0.88 / (TW * 0.61),
@@ -583,28 +579,54 @@ function loveText(t) {
 
     ctx.save();
 
-    ctx.globalAlpha = opacity;
     ctx.font = `${font}px monospace`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
 
-    ctx.shadowColor = "#ff4081";
-    ctx.shadowBlur = 3;
-
     for (const { x, y, alpha } of textPoints) {
-        const l =
-            0.5 + 0.5 * Math.sin(
-                x * 0.13 + y * 0.2 - t * 2
-            );
+
+        const delay = x / TW * 1.5 + y / TH * 0.5;
+
+        // Плавное появление белого текста
+        const opacity = smooth(
+            12 + delay,
+            15 + delay,
+            t
+        );
+
+        // Переход от белого к розовому
+        const color = smooth(
+            16 + delay,
+            19 + delay,
+            t
+        );
+
+        const wave = 0.5 + 0.5 * Math.sin(
+            x * 0.13 + y * 0.2 - t * 2
+        );
+
+        const saturation = 90 * color;
+        const lightness = mix(
+            100,
+            55 + wave * 35,
+            color
+        );
+
+        ctx.globalAlpha = opacity;
 
         ctx.fillStyle =
-            `hsl(335,90%,${55 + l * 35}%)`;
+            `hsl(335,${saturation}%,${lightness}%)`;
+
+        ctx.shadowColor =
+            `hsl(335,${saturation}%,75%)`;
+
+        ctx.shadowBlur = mix(1, 4, color);
 
         const shade = Math.max(
             1,
             Math.min(
                 9,
-                Math.floor((3 + l * 6) * alpha / 255)
+                Math.floor((3 + wave * 6) * alpha / 255)
             )
         );
 
@@ -617,6 +639,7 @@ function loveText(t) {
 
     ctx.restore();
 }
+
 
 // Основной цикл
 
