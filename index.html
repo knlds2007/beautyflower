@@ -1,0 +1,226 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>For you ♡</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #080509;
+  color: #ff8fbd;
+  height: 100dvh;
+  display: grid;
+  place-content: center;
+  overflow: hidden;
+}
+
+pre {
+  margin: 0;
+  white-space: pre;
+  text-shadow: 0 0 8px #ff408166;
+}
+
+#flower {
+  font: min(2vw, 2vh, 11px)/1 monospace;
+  text-align: center;
+}
+
+#love {
+  font: min(1.6vw, 1.6vh, 9px)/0.85 monospace;
+  color: #ff8fbd;
+  text-align: center;
+  margin-top: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<pre id="flower"></pre>
+<pre id="love"></pre>
+
+<script>
+
+// Вращающийся ASCII-цветок
+
+const W = 46, H = 46;
+const chars = " .:-=+*#%@";
+
+let angle = 0;
+
+function render() {
+  const pixels = Array(W * H).fill(" ");
+  const depth = Array(W * H).fill(-Infinity);
+
+  function point(x, y, z) {
+    const X = x * Math.cos(angle)
+      + z * Math.sin(angle);
+
+    const Z = -x * Math.sin(angle)
+      + z * Math.cos(angle);
+
+    const Y = y * Math.cos(0.35)
+      - Z * Math.sin(0.35);
+
+    const D = y * Math.sin(0.35)
+      + Z * Math.cos(0.35);
+
+    const s = 23 / (4 - D);
+
+    const px = Math.round(W / 2 + X * s);
+    const py = Math.round(H / 2 - Y * s);
+
+    if (px < 0 || px >= W ||
+        py < 0 || py >= H) return;
+
+    const i = py * W + px;
+
+    if (D > depth[i]) {
+      depth[i] = D;
+
+      pixels[i] = chars[Math.max(
+        1, Math.min(9, Math.floor((D + 1.5) * 3))
+      )];
+    }
+  }
+
+  // Лепестки
+
+  for (let u = 0; u < Math.PI * 2; u += 0.025) {
+    for (let v = 0; v <= 1; v += 0.025) {
+
+      const r = v * (0.8 + 0.35 * Math.cos(5 * u));
+
+      const y = 0.6 + 0.65 * v * v
+        + 0.25 * Math.sin(5 * u) * v;
+
+      point(
+        r * Math.cos(u),
+        y,
+        r * Math.sin(u)
+      );
+    }
+  }
+
+  // Стебель
+
+  for (let y = -1.9; y < 0.7; y += 0.025) {
+    point(0.08 * Math.sin(y * 2), y, 0);
+  }
+
+  // Листья
+
+  for (let t = 0; t < 1; t += 0.025) {
+    for (let q = -1; q <= 1; q += 0.05) {
+
+      point(
+        t * 0.9,
+        -1 + t * 0.7,
+        q * 0.25 * Math.sin(Math.PI * t)
+      );
+
+      point(
+        -t * 0.8,
+        -1.4 + t * 0.6,
+        q * 0.2 * Math.sin(Math.PI * t)
+      );
+    }
+  }
+
+  let output = "";
+
+  for (let i = 0; i < H; i++) {
+    output += pixels
+      .slice(i * W, (i + 1) * W)
+      .join("") + "\n";
+  }
+
+  document.getElementById("flower").textContent = output;
+
+  angle += 0.025;
+
+  requestAnimationFrame(render);
+}
+
+// ASCII-надпись
+
+const TW = 100;
+const TH = 38;
+
+const canvas = document.createElement("canvas");
+
+canvas.width = TW;
+canvas.height = TH;
+
+const ctx = canvas.getContext("2d");
+
+ctx.fillStyle = "white";
+ctx.font = "900 12px Arial";
+ctx.textAlign = "center";
+ctx.textBaseline = "middle";
+
+ctx.save();
+ctx.translate(TW / 2, 0);
+ctx.scale(1.7, 1);
+
+ctx.fillText("КИСА, Я", 0, 7);
+ctx.fillText("ТЕБЯ", 0, 19);
+ctx.fillText("ЛЮБЛЮ", 0, 31);
+
+ctx.restore();
+
+const data = ctx.getImageData(0, 0, TW, TH).data;
+
+const loveChars = ".:-=+*#%@";
+
+function renderLove() {
+
+  const time = Date.now() / 700;
+
+  let result = "";
+
+  for (let y = 0; y < TH; y++) {
+    for (let x = 0; x < TW; x++) {
+
+      const alpha = data[(y * TW + x) * 4 + 3];
+
+      if (alpha < 40) {
+        result += " ";
+        continue;
+      }
+
+      const light = 0.6 + 0.4 * Math.sin(
+        x * 0.15 + y * 0.2 - time
+      );
+
+      const shade = Math.floor(
+        light * (alpha / 255) * 8
+      );
+
+      result += loveChars[shade];
+    }
+
+    result += "\n";
+  }
+
+  document.getElementById("love").textContent = result;
+
+  requestAnimationFrame(renderLove);
+}
+
+// Запуск анимаций
+
+render();
+renderLove();
+
+</script>
+
+</body>
+</html>
